@@ -1,6 +1,6 @@
 //! The search worker: the `fff-search` engine off the frame loop, latest result wins.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
@@ -46,8 +46,9 @@ pub fn cache_dir() -> PathBuf {
 /// One request to the worker.
 #[derive(Debug)]
 pub enum SearchJob {
-    /// Run `query`; the completion echoes the generation back.
-    Query { generation: u64, query: String },
+    /// Run `query`; the completion echoes the generation back. `only` holds the search to those
+    /// repo-relative paths.
+    Query { generation: u64, query: String, only: Option<Vec<String>> },
     /// Record a picked result in the engine's frecency store.
     Track { path: String },
     /// Paths reviewr's watcher saw change, relative to the repo: the engine has no watcher of its own.
@@ -193,10 +194,19 @@ impl Engine {
     }
 
     /// Run one query against the warm index: the path group, then the content group.
-    fn run(&self, raw: &str) -> Result<SearchResults, String> {
+    fn run(&self, raw: &str, only: Option<&[String]>) -> Result<SearchResults, String> {
         let guard = self.shared.read().map_err(|e| e.to_string())?;
         let picker = guard.as_ref().ok_or("search engine not ready")?;
-        let query = FFFQuery::parse(raw, FileSearchConfig);
+        if only.is_some_and(<[String]>::is_empty) {
+            return Ok(SearchResults::default());
+        }
+        let glob = only.map(path_glob);
+        let keep: Option<HashSet<&str>> = only.map(|o| o.iter().map(String::as_str).collect());
+        let kept = |path: &str| keep.as_ref().is_none_or(|k| k.contains(path));
+        let mut query = FFFQuery::parse(raw, FileSearchConfig);
+        if let Some(glob) = &glob {
+            query.constraints.push(fff_search::Constraint::Glob(glob));
+        }
 
         let found = picker.fuzzy_search(
             &query,
@@ -214,8 +224,10 @@ impl Engine {
                 path: i.relative_path(picker),
                 spans: spans.iter().copied().collect(),
             })
+            .filter(|hit| kept(&hit.path))
             .collect();
-        let file_total = found.total_matched.max(files.len());
+        let file_total =
+            if keep.is_some() { files.len() } else { found.total_matched.max(files.len()) };
 
         // An empty query shows the frecency-ranked files alone; an empty grep is noise.
         if raw.trim().is_empty() {
@@ -243,8 +255,11 @@ impl Engine {
                 text: m.line_content.clone(),
                 spans: m.match_byte_offsets.iter().copied().collect(),
             })
+            .filter(|hit| kept(&hit.path))
             .collect();
-        let code_more = grep.next_file_offset != 0;
+        // The engine's literal retry drops the glob; its hits outside `only` go, and so does its
+        // page.
+        let code_more = grep.next_file_offset != 0 && !(keep.is_some() && grep.literal_fallback);
 
         Ok(SearchResults { files, code, file_total, code_more })
     }
@@ -262,6 +277,28 @@ impl Engine {
             Err(e) => logln!("search frecency lock failed: {e}"),
         }
     }
+}
+
+/// One glob naming exactly `paths`, each glob character held literal in a class of its own.
+fn path_glob(paths: &[String]) -> String {
+    let mut glob = String::from("{");
+    for (i, path) in paths.iter().enumerate() {
+        if i > 0 {
+            glob.push(',');
+        }
+        for c in path.chars() {
+            match c {
+                '*' | '?' | '[' | ']' | '{' | '}' | ',' | '\\' => {
+                    glob.push('[');
+                    glob.push(c);
+                    glob.push(']');
+                }
+                _ => glob.push(c),
+            }
+        }
+    }
+    glob.push('}');
+    glob
 }
 
 /// Run the search worker until its channel closes; queued queries coalesce into the newest.
@@ -286,7 +323,7 @@ pub fn spawn(
                 }
             };
             // The query awaiting a warm index, re-run when the scan lands.
-            let mut pending: Option<(u64, String)> = None;
+            let mut pending: Option<(u64, String, Option<Vec<String>>)> = None;
             loop {
                 let request = if pending.is_some() {
                     match rx.recv_timeout(WARMUP_POLL) {
@@ -304,8 +341,8 @@ pub fn spawn(
                 let mut job = None;
                 for next in request.into_iter().chain(std::iter::from_fn(|| rx.try_recv().ok())) {
                     match next {
-                        SearchJob::Query { generation, query } => {
-                            job = Some((generation, query));
+                        SearchJob::Query { generation, query, only } => {
+                            job = Some((generation, query, only));
                         }
                         SearchJob::Track { path } => engine.track(&path),
                         SearchJob::Changed { paths } => engine.apply(&paths),
@@ -317,11 +354,11 @@ pub fn spawn(
                 if fresh {
                     pending = None;
                 }
-                let Some((generation, query)) = job.or_else(|| pending.take()) else {
+                let Some((generation, query, only)) = job.or_else(|| pending.take()) else {
                     continue;
                 };
                 if !engine.warm() {
-                    pending = Some((generation, query));
+                    pending = Some((generation, query, only));
                     // Said once per query: a parked one re-checks quietly, waking nobody.
                     if fresh {
                         let outcome = SearchOutcome::Indexing;
@@ -329,7 +366,7 @@ pub fn spawn(
                     }
                     continue;
                 }
-                let outcome = match engine.run(&query) {
+                let outcome = match engine.run(&query, only.as_deref()) {
                     Ok(results) => SearchOutcome::Ready(results),
                     Err(e) => SearchOutcome::Failed(e),
                 };
@@ -344,7 +381,52 @@ pub fn spawn(
 
 #[cfg(test)]
 mod tests {
-    use super::{Engine, RESCANS};
+    use super::{CODE_LIMIT, Engine, RESCANS};
+
+    #[test]
+    fn a_search_held_to_paths_finds_nothing_outside_them() {
+        let (dir, git) = crate::test_support::test_repo();
+        for name in ["kept.rs", "other.rs", "odd [1]{a,b}*.rs", "sub/deep.rs"] {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "needle_marker\n").unwrap();
+        }
+        let flood: String = (0..CODE_LIMIT * 2).map(|_| "needle_marker\n").collect();
+        for i in 0..4 {
+            std::fs::write(dir.path().join(format!("a{i}_flood.rs")), &flood).unwrap();
+        }
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "init"]);
+        let cache = tempfile::tempdir().unwrap();
+        let engine = Engine::start(dir.path().to_path_buf(), cache.path()).unwrap();
+        assert!(engine.shared.wait_for_scan(std::time::Duration::from_secs(30)), "warm");
+        let paths = |only: Option<&[String]>, query: &str| {
+            let r = engine.run(query, only).unwrap();
+            let mut files: Vec<String> = r.files.into_iter().map(|f| f.path).collect();
+            let mut code: Vec<String> = r.code.into_iter().map(|c| c.path).collect();
+            files.sort();
+            code.sort();
+            (files, code, r.file_total)
+        };
+
+        let (_, all, _) = paths(None, "needle_marker");
+        assert!(all.iter().all(|p| p.contains("flood")), "a flood fills the page: {all:?}");
+
+        let only = ["kept.rs".to_string(), "odd [1]{a,b}*.rs".to_string(), "sub/deep.rs".into()];
+        let (_, code, _) = paths(Some(&only), "needle_marker");
+        assert_eq!(code, ["kept.rs", "odd [1]{a,b}*.rs", "sub/deep.rs"], "glob characters held");
+        let (files, _, total) = paths(Some(&only), "rs");
+        assert!(!files.contains(&"other.rs".to_string()), "file hits held too: {files:?}");
+        assert_eq!(total, files.len(), "the count is the held hits");
+
+        let (_, code, _) = paths(Some(&["kept.rs".to_string()]), "needle_ma");
+        assert_eq!(code, ["kept.rs"], "a one-path set still holds");
+        let (files, code, total) = paths(Some(&[]), "needle_marker");
+        assert!(
+            files.is_empty() && code.is_empty() && total == 0,
+            "nothing changed, nothing found"
+        );
+    }
 
     #[test]
     fn a_folder_that_appears_joins_the_index_without_a_rescan() {

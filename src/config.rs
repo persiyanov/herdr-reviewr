@@ -63,7 +63,7 @@ impl Config {
 /// Lines a keyboard move keeps between the diff cursor and the pane's edges, unless configured.
 pub const DEFAULT_SCROLLOFF: usize = 3;
 
-const PLUGIN_CONFIG_KEYS: [&str; 17] = [
+const PLUGIN_CONFIG_KEYS: [&str; 18] = [
     "theme",
     "default_scope",
     "markdown_view",
@@ -73,6 +73,7 @@ const PLUGIN_CONFIG_KEYS: [&str; 17] = [
     "toggle_direction",
     "auto_open",
     "follow_file_across_tabs",
+    "search_changes_only",
     "scrolloff",
     "github_host",
     "gitlab_host",
@@ -185,6 +186,7 @@ pub struct PluginConfig {
     toggle_direction: ToggleDirection,
     auto_open: bool,
     follow_file_across_tabs: bool,
+    search_changes_only: bool,
     scrolloff: usize,
     github_host: Option<String>,
     gitlab_host: Option<String>,
@@ -207,6 +209,7 @@ impl Default for PluginConfig {
             toggle_direction: ToggleDirection::Right,
             auto_open: true,
             follow_file_across_tabs: true,
+            search_changes_only: false,
             scrolloff: DEFAULT_SCROLLOFF,
             github_host: None,
             gitlab_host: None,
@@ -258,6 +261,11 @@ impl PluginConfig {
     /// Whether a switch between `Changes` and `All files` opens the file and line left.
     pub fn follow_file_across_tabs(&self) -> bool {
         self.follow_file_across_tabs
+    }
+
+    /// Whether `/` opened from `Changes` searches only the files the scope changed.
+    pub fn search_changes_only(&self) -> bool {
+        self.search_changes_only
     }
 
     /// Lines kept above and below the diff cursor, as vim's `scrolloff`; a large value centers it.
@@ -479,6 +487,11 @@ fn parse_plugin_config(path: &Path) -> Result<PluginConfig, PluginConfigError> {
         config.follow_file_across_tabs = value
             .as_bool()
             .ok_or_else(|| value_error(path, value, "follow_file_across_tabs", "a boolean"))?;
+    }
+    if let Some(value) = table.get("search_changes_only") {
+        config.search_changes_only = value
+            .as_bool()
+            .ok_or_else(|| value_error(path, value, "search_changes_only", "a boolean"))?;
     }
     if let Some(value) = table.get("scrolloff") {
         config.scrolloff = value
@@ -809,6 +822,7 @@ mod tests {
         assert_eq!(config.toggle_direction(), ToggleDirection::Right);
         assert!(config.auto_open());
         assert!(config.follow_file_across_tabs());
+        assert!(!config.search_changes_only());
         assert_eq!(config.github_host(), None);
         assert_eq!(config.url_opener(), None);
         assert_eq!(config.markdown_view(), MarkdownView::Source);
@@ -828,6 +842,7 @@ mod tests {
                 "toggle_direction = \"down\"\n",
                 "auto_open = false\n",
                 "follow_file_across_tabs = false\n",
+                "search_changes_only = true\n",
                 "github_host = \"GitHub.Example.COM\"\n",
                 "markdown_view = \"rendered\"\n",
                 "diff_view = \"split\"\n",
@@ -844,6 +859,7 @@ mod tests {
         assert_eq!(config.toggle_direction(), ToggleDirection::Down);
         assert!(!config.auto_open());
         assert!(!config.follow_file_across_tabs());
+        assert!(config.search_changes_only());
         assert_eq!(config.github_host(), Some("github.example.com"));
     }
 
@@ -926,6 +942,7 @@ mod tests {
             ("toggle_direction = \"left\"\n", "`toggle_direction`"),
             ("auto_open = \"yes\"\n", "`auto_open`"),
             ("follow_file_across_tabs = \"no\"\n", "`follow_file_across_tabs`"),
+            ("search_changes_only = \"yes\"\n", "`search_changes_only`"),
             ("scrolloff = -1\n", "`scrolloff`"),
             ("scrolloff = \"8\"\n", "`scrolloff`"),
             ("github_host = \"https://github.example.com\"\n", "`github_host`"),

@@ -166,6 +166,9 @@ comment. Click files, tabs, and links. Scroll with the wheel.
 Switching between **Changes** and **All files** keeps your file and line when the other tab lists
 the file. `follow_file_across_tabs = false` gives each tab its own place instead.
 
+`/` searches the whole worktree from either tab. `search_changes_only = true` holds a search
+opened from **Changes** to the files the current scope changed.
+
 ## Diff scopes
 
 - **uncommitted** — changes since the last commit, including new files.
@@ -200,6 +203,7 @@ toggle_placement = "overlay"        # split | overlay | zoomed | tab
 toggle_direction = "down"           # right | down, for split
 auto_open = false
 follow_file_across_tabs = false
+search_changes_only = true          # `/` from Changes searches only the changed files
 scrolloff = 0                       # lines kept around the diff cursor, 3 by default; 999 centers
 editor = "code -g {file}:{line}"
 url_opener = "browser-bridge --new-tab {url}"

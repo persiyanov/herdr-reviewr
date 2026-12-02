@@ -469,10 +469,12 @@ pub struct SearchOverlay {
     pub phase: SearchPhase,
     /// The picked result's preview, rebuilt once input settles.
     pub preview: Option<SearchPreview>,
+    /// Opened from `Changes` with `search_changes_only`: only the scope's changed files.
+    pub changes_only: bool,
 }
 
 impl SearchOverlay {
-    fn new() -> Self {
+    fn new(changes_only: bool) -> Self {
         Self {
             query: String::new(),
             caret: 0,
@@ -482,6 +484,7 @@ impl SearchOverlay {
             results: crate::search::SearchResults::default(),
             phase: SearchPhase::Indexing,
             preview: None,
+            changes_only,
         }
     }
 
@@ -4410,10 +4413,17 @@ impl App {
     pub fn open_search(&mut self) {
         // A held navigator-divider drag must not resize the search split.
         self.cancel_divider_drag();
-        self.search = Some(SearchOverlay::new());
+        let changes_only = self.tab == Tab::Changes && self.config_snapshot().search_changes_only();
+        self.search = Some(SearchOverlay::new(changes_only));
         self.mode = Mode::Search;
         // The empty query lists frecent files before the first keystroke.
         self.search_dirty = true;
+    }
+
+    /// The paths a query is held to: the changeset's, when the screen opened scoped to it.
+    pub fn search_only(&self) -> Option<Vec<String>> {
+        self.search.as_ref().filter(|s| s.changes_only)?;
+        Some(self.changeset.files.keys().cloned().collect())
     }
 
     /// `esc`: drop the screen whole, place untouched.
@@ -4772,8 +4782,10 @@ impl App {
     }
 
     /// `enter`: open the pick in `All files`, at its line for a code hit; a vanished path stays.
+    /// A changes-only search opens it in `Changes`, which lists every one of its picks.
     pub fn search_open_pick(&mut self) -> Result<()> {
         let Some(s) = self.search.as_ref() else { return Ok(()) };
+        let target = if s.changes_only { Tab::Changes } else { Tab::AllFiles };
         // Off `Ready` no rows are painted.
         if s.phase != SearchPhase::Ready {
             return Ok(());
@@ -4788,8 +4800,8 @@ impl App {
         }
         self.close_search();
         // The origin tab stashes its place; the pick, not the file left, opens.
-        if self.tab != Tab::AllFiles {
-            self.switch_tab(Tab::AllFiles, false)?;
+        if self.tab != target {
+            self.switch_tab(target, false)?;
         }
         // The pick feeds the engine's frecency store, so ranking improves with use.
         self.search_track = Some(path.clone());
