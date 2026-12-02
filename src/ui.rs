@@ -4075,8 +4075,12 @@ fn render_search(frame: &mut Frame, app: &App, body: Rect) {
     let query_w = l.band.width.saturating_sub(chips_w + 1);
     let prompt = "> ";
     let avail = (query_w as usize).saturating_sub(prompt.width());
-    let (query_spans, caret_cell_col) =
-        input_line(&s.query, s.caret, avail, "Search files and code…", p);
+    let placeholder = if s.changes_only {
+        "Search changed files and code…"
+    } else {
+        "Search files and code…"
+    };
+    let (query_spans, caret_cell_col) = input_line(&s.query, s.caret, avail, placeholder, p);
     let mut input = Line::from(query_spans);
     input
         .spans

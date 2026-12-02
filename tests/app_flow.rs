@@ -5919,7 +5919,9 @@ mod search_overlay {
             herdr_reviewr::wake::channel(&herdr_reviewr::wake::Waker::detached());
         let worker =
             herdr_reviewr::search::spawn(repo.path_buf(), cache.path().into(), job_rx, res_tx);
-        job_tx.send(SearchJob::Query { generation: 1, query: "alpha_marker".into() }).unwrap();
+        job_tx
+            .send(SearchJob::Query { generation: 1, query: "alpha_marker".into(), only: None })
+            .unwrap();
 
         // A warming engine answers `indexing…` first and re-runs by itself.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -5958,7 +5960,7 @@ mod search_overlay {
 
         // The engine has no watcher of its own: the paths reviewr's watcher saw keep it current.
         let query = |generation: u64, text: &str| -> Vec<String> {
-            job_tx.send(SearchJob::Query { generation, query: text.into() }).unwrap();
+            job_tx.send(SearchJob::Query { generation, query: text.into(), only: None }).unwrap();
             loop {
                 let completion = res_rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
                 if let SearchOutcome::Ready(results) = completion.outcome {
@@ -12336,4 +12338,30 @@ fn a_split_text_drag_scrolls_sideways_at_its_own_halfs_edges() {
     split_mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), divider);
     assert_eq!(app.h_scroll, 2, "the new half's left edge scrolls left");
     split_mouse(&mut app, MouseEventKind::Up(MouseButton::Left), divider);
+}
+
+#[test]
+fn search_changes_only_holds_a_search_from_changes_to_the_changed_files() {
+    use herdr_reviewr::app::Tab;
+    let r = Repo::init();
+    r.write("kept.rs", "a\n");
+    r.write("other.rs", "a\n");
+    r.commit_all("init");
+    r.write("kept.rs", "b\n");
+    r.write("new.rs", "c\n");
+
+    let mut app = app_on_config(&r, "search_changes_only = true\n");
+    enter_tab(&mut app, Tab::Changes);
+    app.open_search();
+    assert_eq!(app.search_only(), Some(vec!["kept.rs".to_string(), "new.rs".to_string()]));
+    app.close_search();
+    enter_tab(&mut app, Tab::AllFiles);
+    app.open_search();
+    assert_eq!(app.search_only(), None, "All files searches everything");
+    app.close_search();
+
+    let mut app = app_on_config(&r, "");
+    enter_tab(&mut app, Tab::Changes);
+    app.open_search();
+    assert_eq!(app.search_only(), None, "off by default");
 }
