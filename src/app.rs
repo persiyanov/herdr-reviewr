@@ -4782,8 +4782,10 @@ impl App {
     }
 
     /// `enter`: open the pick in `All files`, at its line for a code hit; a vanished path stays.
+    /// A changes-only search opens it in `Changes`, which lists every one of its picks.
     pub fn search_open_pick(&mut self) -> Result<()> {
         let Some(s) = self.search.as_ref() else { return Ok(()) };
+        let target = if s.changes_only { Tab::Changes } else { Tab::AllFiles };
         // Off `Ready` no rows are painted.
         if s.phase != SearchPhase::Ready {
             return Ok(());
@@ -4798,8 +4800,8 @@ impl App {
         }
         self.close_search();
         // The origin tab stashes its place; the pick, not the file left, opens.
-        if self.tab != Tab::AllFiles {
-            self.switch_tab(Tab::AllFiles, false)?;
+        if self.tab != target {
+            self.switch_tab(target, false)?;
         }
         // The pick feeds the engine's frecency store, so ranking improves with use.
         self.search_track = Some(path.clone());

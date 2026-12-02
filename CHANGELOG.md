@@ -7,7 +7,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
-- **`search_changes_only` holds `/` to the changed files** when opened from Changes, file and code hits alike, so a keyword search covers just what the scope touched. Off by default; All files still searches everything.
+- **`search_changes_only` holds `/` to the changed files** when opened from Changes, file and code hits alike, so a keyword search covers just what the scope touched. Picking a hit opens it in Changes, not All files. Off by default; All files still searches everything.
 
 ## [0.52.2] — 2026-11-15
 

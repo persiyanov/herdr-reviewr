@@ -12365,3 +12365,21 @@ fn search_changes_only_holds_a_search_from_changes_to_the_changed_files() {
     app.open_search();
     assert_eq!(app.search_only(), None, "off by default");
 }
+
+#[test]
+fn a_changes_only_pick_opens_in_changes_and_keeps_its_tree() {
+    use herdr_reviewr::app::Tab;
+    let r = Repo::init();
+    r.write("kept.rs", "a\n");
+    r.commit_all("init");
+    r.write("kept.rs", "needle\n");
+    let mut app = app_on_config(&r, "search_changes_only = true\n");
+    enter_tab(&mut app, Tab::Changes);
+    app.open_search();
+    let s = app.search.as_mut().unwrap();
+    s.results.files.push(herdr_reviewr::search::FileHit { path: "kept.rs".into(), spans: vec![] });
+    s.phase = herdr_reviewr::app::SearchPhase::Ready;
+    app.search_open_pick().unwrap();
+    assert_eq!(app.tab, Tab::Changes, "the pick stays in Changes");
+    assert_eq!(app.diff_path.as_deref(), Some("kept.rs"));
+}
