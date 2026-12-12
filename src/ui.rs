@@ -108,15 +108,7 @@ pub fn render(frame: &mut Frame, app: &App) {
     render_footer(frame, app, p.status);
 
     // One match decides scrim and popup, so a scrim never comes without its popup.
-    let popup: Option<fn(&mut Frame, &App, Rect)> = match app.mode {
-        Mode::List => Some(render_comments_list),
-        Mode::Picker => Some(render_agent_picker),
-        Mode::BasePick => Some(render_base_picker),
-        Mode::CommitPick => Some(render_commit_picker),
-        Mode::WorktreePick => Some(render_worktree_picker),
-        Mode::Normal | Mode::Composing { .. } | Mode::Search | Mode::Find => None,
-    };
-    if let Some(render_popup) = popup {
+    if let Some(render_popup) = popup_for(&app.mode) {
         scrim_behind(frame, app, area);
         render_popup(frame, app, area);
     } else {
@@ -124,10 +116,31 @@ pub fn render(frame: &mut Frame, app: &App) {
     }
 }
 
+/// The popup a mode draws over the body, if any.
+fn popup_for(mode: &Mode) -> Option<fn(&mut Frame, &App, Rect)> {
+    match mode {
+        Mode::List => Some(render_comments_list),
+        Mode::Picker => Some(render_agent_picker),
+        Mode::BasePick => Some(render_base_picker),
+        Mode::CommitPick => Some(render_commit_picker),
+        Mode::WorktreePick => Some(render_worktree_picker),
+        Mode::Normal | Mode::Composing { .. } | Mode::Search | Mode::Find => None,
+    }
+}
+
 /// Wrap each painted link in OSC 8, so herdr's Ctrl-click opens it on the client's machine.
 fn hyperlink_painted_links(buf: &mut ratatui::buffer::Buffer, app: &App) {
     for (x1, x2, y, url) in app.painted_links() {
         hyperlink_cells(buf, x1..x2, y, &url);
+    }
+}
+
+/// A cell's text without the OSC 8 wrapper [`hyperlink_cells`] gives it.
+#[must_use]
+pub fn visible_symbol(symbol: &str) -> &str {
+    match symbol.strip_prefix("\x1b]8;;").and_then(|s| s.split_once("\x1b\\")) {
+        Some((_, rest)) => rest.split_once("\x1b]8;;").map_or(rest, |(text, _)| text),
+        None => symbol,
     }
 }
 
@@ -4552,11 +4565,30 @@ fn selectable_row(
 
 /// The `PR` tab's header: tabs, then the title and a clickable `status #number ↗` chip.
 fn render_pr_header(frame: &mut Frame, app: &App, area: Rect) {
+    let (spans, _) = pr_header_spans(app, area.width as usize);
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    if let (Some(s), Some(xs)) = (app.pr_snapshot(), pr_chip_cols(app, area))
+        && popup_for(&app.mode).is_none()
+    {
+        hyperlink_cells(frame.buffer_mut(), xs, area.y, &s.url);
+    }
+}
+
+/// The columns the whole `status #number ↗` chip paints on, if it fits the bar.
+fn pr_chip_cols(app: &App, area: Rect) -> Option<std::ops::Range<u16>> {
+    let s = app.pr_snapshot()?;
+    let start = pr_header_spans(app, area.width as usize).1?;
+    let end = start + pr_chip_width(app, s);
+    (end <= area.width as usize).then(|| area.x + start as u16..area.x + end as u16)
+}
+
+/// The header's spans for a `w`-wide bar, and the column its PR chip starts at.
+fn pr_header_spans(app: &App, w: usize) -> (Vec<Span<'static>>, Option<usize>) {
     let p = app.palette();
     let bar = Style::default().bg(p.fill(Fill::Bar));
     let mut spans = tab_bar_spans(app);
     let lead_tabs: usize = spans.iter().map(Span::width).sum();
-    let w = area.width as usize;
+    let mut chip_x = None;
 
     // No PR: the read pane alone says why.
     if let forge::PrView::Pr(s) = &app.pr {
@@ -4584,6 +4616,7 @@ fn render_pr_header(frame: &mut Frame, app: &App, area: Rect) {
             spans.push(Span::styled(head, bar.fg(p.ink(Ink::TextMuted, Fill::Bar))));
         }
         spans.push(Span::styled("  ", bar));
+        chip_x = Some(spans.iter().map(Span::width).sum());
         spans.push(Span::styled(status, bar.fg(color).add_modifier(Modifier::BOLD)));
         spans.push(Span::styled(" ", bar));
         spans.push(Span::styled(
@@ -4599,11 +4632,7 @@ fn render_pr_header(frame: &mut Frame, app: &App, area: Rect) {
     if used < w {
         spans.push(Span::styled(" ".repeat(w - used), bar));
     }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
-    if let forge::PrView::Pr(s) = &app.pr {
-        let chip_x = area.x + area.width.saturating_sub(pr_chip_width(app, s) as u16);
-        hyperlink_cells(frame.buffer_mut(), chip_x..area.x + area.width, area.y, &s.url);
-    }
+    (spans, chip_x)
 }
 
 /// The status chip word for a PR's lifecycle; its accent comes from [`pr_status_chip`].
@@ -5148,15 +5177,7 @@ fn pr_empty_msg(
 /// Whether a click lands on the header's PR chip.
 #[must_use]
 pub fn hit_pr_open(area: Rect, app: &App, col: u16, row: u16) -> bool {
-    let Some(s) = app.pr_snapshot() else {
-        return false;
-    };
-    if row != area.y {
-        return false;
-    }
-    let chip_w = pr_chip_width(app, s) as u16;
-    // The chip occupies the last `chip_w` columns; `saturating_sub` keeps the bound overflow-free.
-    col >= area.width.saturating_sub(chip_w) && col < area.width
+    row == area.y && pr_chip_cols(app, area).is_some_and(|xs| xs.contains(&col))
 }
 
 /// The cursor index a PR navigator row selects.
