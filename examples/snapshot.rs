@@ -481,7 +481,7 @@ fn frame_html(app: &App, w: u16, h: u16) -> String {
                 run.clear();
                 style = s;
             }
-            run.push_str(cell.symbol());
+            run.push_str(ui::visible_symbol(cell.symbol()));
         }
         flush(&mut html, &run, &style);
         html.push('\n');

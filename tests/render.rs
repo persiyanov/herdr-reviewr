@@ -24,7 +24,7 @@ fn dump(buffer: &Buffer) -> String {
     for y in 0..area.height {
         for x in 0..area.width {
             if let Some(cell) = buffer.cell((x, y)) {
-                out.push_str(cell.symbol());
+                out.push_str(ui::visible_symbol(cell.symbol()));
             }
         }
         out.push('\n');
@@ -5459,4 +5459,123 @@ fn find_highlights_a_match_in_the_half_that_holds_it() {
     let lit =
         |xs: std::ops::Range<u16>| xs.filter(|&x| buf.cell((x, y)).unwrap().bg == fill).count();
     assert_eq!(lit(1..141), 0, "a cased query matches neither half");
+}
+
+#[test]
+fn the_pr_chip_paints_as_an_osc8_hyperlink_for_herdrs_ctrl_click() {
+    use herdr_reviewr::app::Tab;
+    use herdr_reviewr::forge::{PrSnapshot, PrView};
+    let r = Repo::init();
+    r.write("x.rs", "y\n");
+    r.commit_all("init");
+    let mut app = app_on(&r);
+    app.set_tab(Tab::Pr).unwrap();
+    let url = "https://github.com/o/r/pull/7";
+    app.pr =
+        PrView::Pr(Box::new(PrSnapshot { number: 7, url: url.into(), ..common::pr_snapshot() }));
+    let buf = render_size(&app, 100, 12);
+    let last = buf.cell((99, 0)).unwrap().symbol();
+    assert_eq!(
+        last,
+        format!("\x1b]8;;{url}\x1b\\↗\x1b]8;;\x1b\\"),
+        "the chip's arrow links the PR"
+    );
+    assert!(!buf.cell((0, 0)).unwrap().symbol().contains("\x1b]8"), "the tabs stay plain");
+
+    // A URL that is not http(s) paints as plain text.
+    app.pr = PrView::Pr(Box::new(PrSnapshot { url: "file:///x".into(), ..common::pr_snapshot() }));
+    assert_eq!(render_size(&app, 100, 12).cell((99, 0)).unwrap().symbol(), "↗");
+}
+
+/// The x positions on row `y` whose cell carries an OSC 8 wrapper.
+fn linked_xs(buf: &Buffer, y: u16) -> Vec<u16> {
+    (0..buf.area.width).filter(|&x| buf.cell((x, y)).unwrap().symbol().contains("\x1b]8")).collect()
+}
+
+#[test]
+fn the_pr_chip_links_only_its_own_cells_at_any_width() {
+    let r = Repo::init();
+    r.write("x.rs", "y\n");
+    r.commit_all("init");
+    let mut app = app_on(&r);
+    app.set_tab(Tab::Pr).unwrap();
+    let url = "https://github.com/o/r/pull/7";
+    app.pr = herdr_reviewr::forge::PrView::Pr(Box::new(herdr_reviewr::forge::PrSnapshot {
+        number: 7,
+        url: url.into(),
+        ..common::pr_snapshot()
+    }));
+    for width in [100u16, 46, 40, 30, 24, 12] {
+        let buf = render_size(&app, width, 12);
+        let header = dump(&buf).lines().next().unwrap().to_string();
+        let linked = linked_xs(&buf, 0);
+        let area = Rect::new(0, 0, width, 12);
+        let hits: Vec<u16> = (0..width).filter(|&x| ui::hit_pr_open(area, &app, x, 0)).collect();
+        // The whole visible chip, or nothing when the bar clips it.
+        let chip: Vec<u16> = header.find("open #7 ↗").map_or(vec![], |byte| {
+            let start = header[..byte].chars().count() as u16;
+            (start..start + 9).collect()
+        });
+        assert_eq!(linked, chip, "w={width}: the link covers the chip:\n{header}");
+        assert_eq!(hits, chip, "w={width}: a click opens only on the chip:\n{header}");
+    }
+}
+
+#[test]
+fn rendered_markdown_links_paint_as_osc8_only_for_web_urls_and_never_under_a_popup() {
+    let r = Repo::init();
+    r.write(
+        "README.md",
+        "# Install\n\nsee [docs](https://docs.example/x) and [a](#install) and [b](other.md)\n",
+    );
+    r.commit_all("init");
+    let mut app = app_on_rendered(&r);
+    enter_tab(&mut app, Tab::AllFiles);
+    let at = |buf: &Buffer, needle: &str| -> (u16, u16) {
+        let out = dump(buf);
+        let (y, line) = out.lines().enumerate().find(|(_, l)| l.contains(needle)).unwrap();
+        (line[..line.find(needle).unwrap()].chars().count() as u16, y as u16)
+    };
+    let buf = render_buffer(&app);
+    let (x, y) = at(&buf, "docs");
+    assert_eq!(
+        buf.cell((x, y)).unwrap().symbol(),
+        "\x1b]8;;https://docs.example/x\x1b\\d\x1b]8;;\x1b\\"
+    );
+    assert!(
+        !buf.cell((x - 1, y)).unwrap().symbol().contains("\x1b]8"),
+        "the link starts at its text"
+    );
+    for local in [" a ", " b "] {
+        let (x, y) = at(&buf, local);
+        assert!(
+            !buf.cell((x + 1, y)).unwrap().symbol().contains("\x1b]8"),
+            "{local:?} stays plain"
+        );
+    }
+
+    // Under a popup nothing on screen is Ctrl-clickable, and closing it links again.
+    app.mode = Mode::List;
+    let buf = render_buffer(&app);
+    assert!((0..40).all(|y| linked_xs(&buf, y).is_empty()), "no link under a popup");
+    app.mode = Mode::Normal;
+    let buf = render_buffer(&app);
+    let (x, y) = at(&buf, "docs");
+    assert!(buf.cell((x, y)).unwrap().symbol().contains("\x1b]8"), "the link returns");
+}
+
+#[test]
+fn the_pr_chip_is_not_linked_under_a_popup() {
+    let r = Repo::init();
+    r.write("x.rs", "y\n");
+    r.commit_all("init");
+    let mut app = app_on(&r);
+    app.set_tab(Tab::Pr).unwrap();
+    app.pr = herdr_reviewr::forge::PrView::Pr(Box::new(herdr_reviewr::forge::PrSnapshot {
+        number: 7,
+        url: "https://github.com/o/r/pull/7".into(),
+        ..common::pr_snapshot()
+    }));
+    app.mode = Mode::List;
+    assert!(linked_xs(&render_size(&app, 100, 12), 0).is_empty());
 }
