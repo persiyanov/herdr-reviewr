@@ -9,8 +9,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 - **reviewr runs in herdr-app**, on herdr-core's `hc` ([#176](https://github.com/persiyanov/herdr-reviewr/issues/176)).
   Started in an `hc` terminal, it finds agents and follows their statuses through `hc`, so **Send** and the
-  **last turn** scope work there. Send submits the review as one message: `hc` has no paste without Enter,
-  and it holds the message while you type in the agent. herdr-app's space is the workspace, its tab the tab.
+  **last turn** scope work there. Send submits the review as one message, since `hc` has no paste without
+  Enter, and an unanswered send keeps your comments. herdr-app then shows the agent, as herdr does. herdr-app's space is the workspace, its tab the tab.
 
 ## [0.52.2] — 2026-11-15
 

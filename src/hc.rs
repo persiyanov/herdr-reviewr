@@ -193,6 +193,32 @@ pub fn send_text(terminal: &str, text: &str) -> Result<(), SendError> {
     }
 }
 
+/// Show the agent in herdr-app, which owns focus; with bare hc there is nothing to focus.
+pub fn focus(terminal: &str) -> Result<(), HerdrError> {
+    if !crate::proc::on_path("herdr-app") {
+        return Ok(());
+    }
+    let terminal = app_address(terminal, herdr::var("HC_SESSION").as_deref());
+    let mut cmd = crate::proc::command("herdr-app");
+    cmd.args(["do", "agent.focus", "--terminal", &terminal]);
+    let deadline = Instant::now() + ANSWER;
+    crate::proc::run_tree(cmd, || Instant::now() >= deadline).map(drop).map_err(|e| {
+        logln!("herdr-app agent.focus {terminal} failed: {e:?}");
+        match e {
+            crate::proc::RunError::Failed { .. } => HerdrError::Refused(None),
+            _ => HerdrError::Unanswered,
+        }
+    })
+}
+
+/// How herdr-app names `terminal`: one of another core session is `<session>/<address>`.
+fn app_address(terminal: &str, session: Option<&str>) -> String {
+    match session.filter(|s| *s != "default") {
+        Some(session) if !terminal.contains('/') => format!("{session}/{terminal}"),
+        _ => terminal.to_string(),
+    }
+}
+
 /// Follow hc's events for this terminal's session and the turns of the agents in `repo`.
 pub fn connect(
     me: String,
@@ -408,7 +434,7 @@ impl Follow {
 
 #[cfg(test)]
 mod tests {
-    use super::{SendTarget, agent_entry, by_address, target_in};
+    use super::{SendTarget, agent_entry, app_address, by_address, target_in};
     use crate::herdr::SendError;
     use serde_json::{Value, json};
 
@@ -442,6 +468,14 @@ mod tests {
         assert_eq!(agent_entry(&t).unwrap()["agent_status"], "done");
         t["state"] = json!("finished");
         assert_eq!(agent_entry(&t), None);
+    }
+
+    #[test]
+    fn herdr_app_names_a_terminal_of_another_core_session_by_that_session() {
+        assert_eq!(app_address("t15", Some("personal")), "personal/t15");
+        assert_eq!(app_address("t15", None), "t15");
+        assert_eq!(app_address("t15", Some("default")), "t15");
+        assert_eq!(app_address("personal/t15", Some("personal")), "personal/t15");
     }
 
     #[test]

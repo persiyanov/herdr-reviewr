@@ -957,9 +957,8 @@ fn pasted(text: &str) -> String {
 
 /// Focus the agent pane so the reviewer can add context and submit.
 pub fn focus(pane: &str) -> Result<(), HerdrError> {
-    // hc submits the review itself, and focus is herdr-app's.
     if crate::hc::hosted() {
-        return Ok(());
+        return crate::hc::focus(pane);
     }
     call(&["agent", "focus", pane]).map(drop)
 }
