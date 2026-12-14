@@ -24,7 +24,7 @@ fn non_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D
 
 /// One `herdr agent list` entry: identity fields required, picker fields optional.
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-struct AgentPane {
+pub(crate) struct AgentPane {
     #[serde(default, deserialize_with = "non_empty")]
     agent: Option<String>,
     agent_status: String,
@@ -410,6 +410,9 @@ pub struct PaneIds {
 impl PaneIds {
     /// The ids herdr launched this pane with; none outside herdr.
     pub fn from_env() -> Self {
+        if crate::hc::hosted() {
+            return Self { workspace: None, pane: crate::hc::me() };
+        }
         Self { workspace: var("HERDR_WORKSPACE_ID"), pane: var("HERDR_PANE_ID") }
     }
 }
@@ -427,6 +430,9 @@ pub fn label_pane(ids: &PaneIds) {
 
 /// Clear our `reviewr` label on exit, waiting at most a bound.
 pub fn clear_pane_label(ids: &PaneIds) {
+    if crate::hc::hosted() {
+        return;
+    }
     let (Some(ws), Some(pane)) = (ids.workspace.clone(), ids.pane.clone()) else { return };
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
@@ -447,6 +453,9 @@ fn current_label(ws: &str, pane: &str) -> Option<String> {
 
 /// This plugin's config directory from herdr, `None` when herdr cannot say.
 pub fn plugin_config_dir() -> Option<String> {
+    if crate::hc::hosted() {
+        return None;
+    }
     let rx = herdr_on_thread(vec!["plugin".into(), "config-dir".into(), plugin_id()]);
     let Ok(answer) = rx.recv_timeout(ANSWER_BOUND) else {
         logln!("plugin config-dir unanswered after {ANSWER_BOUND:?}; no config directory");
@@ -464,6 +473,9 @@ fn agent_list() -> Result<Vec<AgentPane>, HerdrError> {
 
 /// The lone agent, or the lone one in reviewr's tab, unless `choose`; else the picker over all.
 pub fn send_target(ids: &PaneIds, choose: bool) -> Result<SendTarget, SendError> {
+    if crate::hc::hosted() {
+        return crate::hc::send_target(choose);
+    }
     let (ws, me) = (ids.workspace.as_deref(), ids.pane.as_deref());
     let agents = agent_list()?;
     // Candidates: agents in our workspace other than our pane, in herdr's own order.
@@ -482,7 +494,7 @@ pub fn send_target(ids: &PaneIds, choose: bool) -> Result<SendTarget, SendError>
 }
 
 /// The only agent in reviewr's own tab sends, unless the reviewer chose to pick; else the picker.
-fn target_among(
+pub(crate) fn target_among(
     picked: &[&AgentPane],
     tabs: &HashMap<String, String>,
     panes: Option<&PaneList>,
@@ -578,7 +590,7 @@ struct TabInfo {
 }
 
 /// The documented `result.agents` array from `herdr agent list`.
-fn parse_agents(json: &str) -> Result<Vec<AgentPane>, HerdrError> {
+pub(crate) fn parse_agents(json: &str) -> Result<Vec<AgentPane>, HerdrError> {
     answer::<AgentList>(json).map(|list| list.agents)
 }
 
@@ -645,7 +657,7 @@ fn samples_among(agents: Vec<AgentPane>, me: Option<&str>) -> Vec<(String, Agent
 }
 
 /// The real agents in workspace `ws`, our own pane `me` excluded.
-fn candidates<'a>(
+pub(crate) fn candidates<'a>(
     agents: &'a [AgentPane],
     ws: Option<&str>,
     me: Option<&str>,
@@ -683,6 +695,9 @@ const SEND_BOUND: Duration = Duration::from_secs(5).saturating_add(ANSWER_BOUND)
 
 /// Paste literal text into the agent pane's input, unsubmitted, in one socket request.
 pub fn send_text(pane: &str, text: &str) -> Result<(), SendError> {
+    if crate::hc::hosted() {
+        return crate::hc::send_text(pane, text);
+    }
     let Some(socket) = var_os("HERDR_SOCKET_PATH") else {
         logln!("no HERDR_SOCKET_PATH to send through");
         return Err(HerdrError::Unanswered.into());
@@ -942,6 +957,9 @@ fn pasted(text: &str) -> String {
 
 /// Focus the agent pane so the reviewer can add context and submit.
 pub fn focus(pane: &str) -> Result<(), HerdrError> {
+    if crate::hc::hosted() {
+        return crate::hc::focus(pane);
+    }
     call(&["agent", "focus", pane]).map(drop)
 }
 

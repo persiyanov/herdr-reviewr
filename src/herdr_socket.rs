@@ -68,7 +68,7 @@ pub struct Connection {
 
 /// Everything the connection's thread hears, on one queue: a status edge and the write after it
 /// are judged in the order they arrived.
-enum Msg {
+pub(crate) enum Msg {
     /// A line of the subscription tagged so, and when it arrived.
     Line(u64, Line, Instant),
     News(TurnNews),
@@ -76,6 +76,11 @@ enum Msg {
 }
 
 impl Connection {
+    /// A connection whose thread reads `tx`'s queue.
+    pub(crate) fn over(tx: mpsc::Sender<Msg>) -> Self {
+        Self { tx }
+    }
+
     /// Connect to the herdr socket at `socket` as the pane `pane_id`, tracking the turns of the
     /// agents working in `repo`, and report to `tx`.
     pub fn start(

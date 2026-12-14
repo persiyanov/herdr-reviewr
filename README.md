@@ -61,6 +61,10 @@ on any repo. Everything but **Send** and the **last turn** scope works:
 herdr-reviewr ~/some/repo
 ```
 
+**In herdr-app** (herdr-core), run `herdr-reviewr` in a terminal, say from a key binding. It talks to
+`hc` on `PATH`: Send and last turn work, and Send submits the review to the agent, since `hc` cannot
+paste without Enter. The plugin actions (toggle, auto-open) are herdr's only.
+
 ## Quick start
 
 1. **Pick a file.** `j` / `k` in the file list, or `]` to jump from change to change.

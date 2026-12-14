@@ -12,6 +12,7 @@ pub mod file_list;
 pub mod forge;
 pub mod git;
 pub mod gitlab;
+pub mod hc;
 pub mod herdr;
 pub mod herdr_socket;
 pub mod highlight;
@@ -916,11 +917,19 @@ fn event_loop(
     // herdr pushes focus, this pane's moves, and agent statuses; outside herdr nothing connects.
     let (herdr_tx, herdr_rx) = crate::wake::channel::<crate::herdr_socket::HerdrEvent>(&waker);
     // The pane as herdr last saw it, since a move or an earlier switch leaves the environment's stale.
-    let herdr = herdr::socket_path().zip(app.herdr.ids.pane.clone()).and_then(|(socket, pane)| {
-        crate::herdr_socket::Connection::start(socket, pane, app.repo.clone(), herdr_tx)
-            .inspect_err(|e| logln!("herdr connection did not start: {e}"))
-            .ok()
-    });
+    let herdr = if crate::hc::hosted() {
+        app.herdr.ids.pane.clone().and_then(|me| {
+            crate::hc::connect(me, app.repo.clone(), herdr_tx)
+                .inspect_err(|e| logln!("hc connection did not start: {e}"))
+                .ok()
+        })
+    } else {
+        herdr::socket_path().zip(app.herdr.ids.pane.clone()).and_then(|(socket, pane)| {
+            crate::herdr_socket::Connection::start(socket, pane, app.repo.clone(), herdr_tx)
+                .inspect_err(|e| logln!("herdr connection did not start: {e}"))
+                .ok()
+        })
+    };
     // What changed in the worktree, its git files and the config.
     let (watch_tx, watch_rx) = crate::wake::channel::<crate::watch::WatchEvent>(&waker);
     // Its writes reach turn tracking directly, so a terminal editor holding the loop delays nothing.
