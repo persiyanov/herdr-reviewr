@@ -833,6 +833,7 @@ pub fn land_herdr_event(app: &mut App, event: crate::herdr_socket::HerdrEvent) -
     use crate::herdr_socket::HerdrEvent;
     match event {
         HerdrEvent::Session(session) => {
+            app.sync_auto_close(&session);
             let visible = app.sync_herdr_session(session.me.clone(), session.visible);
             if visible.is_some() {
                 logln!("herdr session me={:?} visible={}", session.me, session.visible);

@@ -894,12 +894,21 @@ pub struct HerdrView {
     last_turn: crate::turn::LastTurn,
     /// Whether any agent is in this worktree; `None` until the connection has looked.
     agents_present: Option<bool>,
+    /// This pane's workspace, `None` while it's alone there.
+    shared_workspace: Option<String>,
 }
 
 impl HerdrView {
     fn new(last_turn: crate::turn::LastTurn) -> Self {
         let ids = crate::herdr::PaneIds::from_env();
-        Self { ids, on_screen: true, too_old: false, last_turn, agents_present: None }
+        Self {
+            ids,
+            on_screen: true,
+            too_old: false,
+            last_turn,
+            agents_present: None,
+            shared_workspace: None,
+        }
     }
 }
 
@@ -2016,6 +2025,23 @@ impl App {
             self.herdr.ids = ids;
         }
         self.set_pane_visible(visible)
+    }
+
+    /// With `auto_close`, quit when the last other pane leaves, if nothing is unsent or open.
+    pub fn sync_auto_close(&mut self, session: &crate::herdr_socket::Session) {
+        let Some(workspace) = session.me.as_ref().and_then(|me| me.workspace.clone()) else {
+            return;
+        };
+        let left = session.alone && self.herdr.shared_workspace.as_ref() == Some(&workspace);
+        self.herdr.shared_workspace = (!session.alone).then_some(workspace);
+        let quiet = self.mode == Mode::Normal && self.question.is_none() && self.unsent() == 0;
+        if left
+            && quiet
+            && self.plugin_config().is_some_and(crate::config::PluginConfig::auto_close)
+        {
+            logln!("auto_close: the last other pane left this workspace");
+            self.should_quit = true;
+        }
     }
 
     /// The visibility it moved to, if it moved. Coming on screen refetches the PR tab and re-runs

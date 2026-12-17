@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **`auto_close` quits reviewr when the last other pane leaves its workspace**, so a worktree's workspace closes once your agent moves out or quits. It won't quit with a comment unsent or a dialog or search open, or if it started alone. Off by default.
+
 ## [0.52.2] — 2026-11-15
 
 ### Fixed

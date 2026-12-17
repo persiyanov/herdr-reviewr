@@ -63,7 +63,7 @@ impl Config {
 /// Lines a keyboard move keeps between the diff cursor and the pane's edges, unless configured.
 pub const DEFAULT_SCROLLOFF: usize = 3;
 
-const PLUGIN_CONFIG_KEYS: [&str; 17] = [
+const PLUGIN_CONFIG_KEYS: [&str; 18] = [
     "theme",
     "default_scope",
     "markdown_view",
@@ -72,6 +72,7 @@ const PLUGIN_CONFIG_KEYS: [&str; 17] = [
     "toggle_placement",
     "toggle_direction",
     "auto_open",
+    "auto_close",
     "follow_file_across_tabs",
     "scrolloff",
     "github_host",
@@ -184,6 +185,7 @@ pub struct PluginConfig {
     toggle_placement: TogglePlacement,
     toggle_direction: ToggleDirection,
     auto_open: bool,
+    auto_close: bool,
     follow_file_across_tabs: bool,
     scrolloff: usize,
     github_host: Option<String>,
@@ -206,6 +208,7 @@ impl Default for PluginConfig {
             toggle_placement: TogglePlacement::Split,
             toggle_direction: ToggleDirection::Right,
             auto_open: true,
+            auto_close: false,
             follow_file_across_tabs: true,
             scrolloff: DEFAULT_SCROLLOFF,
             github_host: None,
@@ -253,6 +256,10 @@ impl PluginConfig {
 
     pub fn auto_open(&self) -> bool {
         self.auto_open
+    }
+
+    pub fn auto_close(&self) -> bool {
+        self.auto_close
     }
 
     /// Whether a switch between `Changes` and `All files` opens the file and line left.
@@ -474,6 +481,10 @@ fn parse_plugin_config(path: &Path) -> Result<PluginConfig, PluginConfigError> {
     if let Some(value) = table.get("auto_open") {
         config.auto_open =
             value.as_bool().ok_or_else(|| value_error(path, value, "auto_open", "a boolean"))?;
+    }
+    if let Some(value) = table.get("auto_close") {
+        config.auto_close =
+            value.as_bool().ok_or_else(|| value_error(path, value, "auto_close", "a boolean"))?;
     }
     if let Some(value) = table.get("follow_file_across_tabs") {
         config.follow_file_across_tabs = value
@@ -808,6 +819,7 @@ mod tests {
         assert_eq!(config.toggle_placement(), TogglePlacement::Split);
         assert_eq!(config.toggle_direction(), ToggleDirection::Right);
         assert!(config.auto_open());
+        assert!(!config.auto_close());
         assert!(config.follow_file_across_tabs());
         assert_eq!(config.github_host(), None);
         assert_eq!(config.url_opener(), None);
@@ -827,6 +839,7 @@ mod tests {
                 "toggle_placement = \"overlay\"\n",
                 "toggle_direction = \"down\"\n",
                 "auto_open = false\n",
+                "auto_close = true\n",
                 "follow_file_across_tabs = false\n",
                 "github_host = \"GitHub.Example.COM\"\n",
                 "markdown_view = \"rendered\"\n",
@@ -843,6 +856,7 @@ mod tests {
         assert_eq!(config.toggle_placement(), TogglePlacement::Overlay);
         assert_eq!(config.toggle_direction(), ToggleDirection::Down);
         assert!(!config.auto_open());
+        assert!(config.auto_close());
         assert!(!config.follow_file_across_tabs());
         assert_eq!(config.github_host(), Some("github.example.com"));
     }
@@ -925,6 +939,7 @@ mod tests {
             ("toggle_placement = \"left\"\n", "`toggle_placement`"),
             ("toggle_direction = \"left\"\n", "`toggle_direction`"),
             ("auto_open = \"yes\"\n", "`auto_open`"),
+            ("auto_close = 1\n", "`auto_close`"),
             ("follow_file_across_tabs = \"no\"\n", "`follow_file_across_tabs`"),
             ("scrolloff = -1\n", "`scrolloff`"),
             ("scrolloff = \"8\"\n", "`scrolloff`"),
