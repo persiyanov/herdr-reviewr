@@ -199,6 +199,7 @@ navigator_position = "bottom"       # right | bottom | left | top
 toggle_placement = "overlay"        # split | overlay | zoomed | tab
 toggle_direction = "down"           # right | down, for split
 auto_open = false
+auto_close = true
 follow_file_across_tabs = false
 scrolloff = 0                       # lines kept around the diff cursor, 3 by default; 999 centers
 editor = "code -g {file}:{line}"
@@ -316,6 +317,10 @@ there's none. `close` closes yours.
 
 reviewr opens on its own in a new worktree's workspace, with `split` or `tab` only, and leaves
 your agent focused. `auto_open = false` turns that off.
+
+`auto_close = true` quits reviewr when the last other pane leaves its workspace, so herdr closes
+the workspace too. It won't quit with a comment unsent or a dialog or search open, or if it
+started alone.
 
 ### Layouts
 

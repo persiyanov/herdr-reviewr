@@ -45,6 +45,8 @@ pub struct Session {
     pub me: Option<PaneIds>,
     /// Whether this pane's tab is the active tab of the focused workspace.
     pub visible: bool,
+    /// No other pane is in this pane's workspace; `false` when that workspace is unknown.
+    pub alone: bool,
 }
 
 /// What the connection reports.
@@ -580,9 +582,13 @@ pub(crate) fn read_session(
         (Some(p), Some(tab)) => p["tab_id"].as_str() == Some(tab),
         _ => true,
     };
+    let workspace = me.as_ref().and_then(|m| m.workspace.as_deref());
+    let alone = workspace.is_some_and(|w| {
+        panes.iter().filter(|p| p["workspace_id"].as_str() == Some(w)).count() == 1
+    });
     let agents =
         crate::herdr::samples_of(&snapshot["agents"], me.as_ref().and_then(|m| m.pane.as_deref()));
-    (Session { me, visible }, agents)
+    (Session { me, visible, alone }, agents)
 }
 
 fn parse_version(version: &str) -> Option<semver::Version> {
@@ -627,6 +633,18 @@ mod tests {
         snap["focused_tab_id"] = serde_json::Value::Null;
         let (s, _) = read_session(&snap, "w1:p1", &mut None);
         assert!(s.visible, "unknown visibility never hides the pane");
+    }
+
+    #[test]
+    fn a_pane_is_alone_once_no_other_pane_shares_its_workspace() {
+        let mut snap = snapshot("w1:t1", "w1:t1", "w1:p1");
+        let (s, _) = read_session(&snap, "w1:p1", &mut None);
+        assert!(!s.alone, "the agent shares its workspace");
+        snap["panes"][1]["workspace_id"] = json!("w2");
+        let (s, _) = read_session(&snap, "w1:p1", &mut None);
+        assert!(s.alone, "the agent moved to another workspace");
+        let (s, _) = read_session(&snap, "w9:p9", &mut None);
+        assert!(!s.alone, "an unlisted pane is never alone");
     }
 
     #[test]

@@ -4986,7 +4986,7 @@ fn herdrs_session_moves_the_pane_ids_and_input_proves_the_pane_on_screen() {
     let r = edited_repo();
     let mut app = app_on(&r);
     let moved = PaneIds { workspace: Some("w2".into()), pane: Some("w2:p9".into()) };
-    let session = |me, visible| HerdrEvent::Session(Session { me, visible });
+    let session = |me, visible| HerdrEvent::Session(Session { me, visible, alone: false });
     herdr_reviewr::land_herdr_event(&mut app, session(Some(moved.clone()), false));
     assert_eq!(app.herdr.ids, moved, "Send and the label follow the move");
     assert!(!app.pane_visible());
@@ -5000,12 +5000,76 @@ fn herdrs_session_moves_the_pane_ids_and_input_proves_the_pane_on_screen() {
 }
 
 #[test]
+fn auto_close_quits_once_the_last_other_pane_leaves_and_nothing_would_be_lost() {
+    use herdr_reviewr::herdr::PaneIds;
+    use herdr_reviewr::herdr_socket::{HerdrEvent, Session};
+    let r = edited_repo();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("config.toml"), "auto_close = true\n").unwrap();
+    let auto_close = herdr_reviewr::config::plugin_config_in(dir.path()).unwrap();
+    let fresh = || {
+        let mut app = app_on(&r);
+        app.set_plugin_config(auto_close.clone());
+        app
+    };
+    let land = |app: &mut App, workspace: Option<&str>, alone| {
+        let me = workspace.map(|w| PaneIds { workspace: Some(w.into()), pane: Some("p1".into()) });
+        herdr_reviewr::land_herdr_event(
+            app,
+            HerdrEvent::Session(Session { me, visible: true, alone }),
+        );
+    };
+
+    let mut app = fresh();
+    land(&mut app, Some("w1"), true);
+    assert!(!app.should_quit, "a pane that starts alone stays");
+    land(&mut app, Some("w1"), false);
+    land(&mut app, None, false);
+    land(&mut app, Some("w1"), true);
+    assert!(
+        app.should_quit,
+        "the last other pane left, with a read that missed this pane in between"
+    );
+
+    let mut app = fresh();
+    land(&mut app, Some("w1"), false);
+    land(&mut app, Some("w2"), true);
+    assert!(!app.should_quit, "a pane moved somewhere alone stays");
+
+    let mut app = fresh();
+    land(&mut app, Some("w1"), false);
+    app.store.add(herdr_reviewr::model::Comment {
+        file: "a.rs".into(),
+        side: Side::New,
+        start: 2,
+        end: 2,
+        lines: "+BETA".into(),
+        text: "keep".into(),
+        diff_anchored: true,
+        rev: herdr_reviewr::model::Rev::Worktree,
+    });
+    land(&mut app, Some("w1"), true);
+    assert!(!app.should_quit, "an unsent comment keeps it open");
+
+    let mut app = fresh();
+    land(&mut app, Some("w1"), false);
+    app.open_search();
+    land(&mut app, Some("w1"), true);
+    assert!(!app.should_quit, "so does any mode but Normal");
+
+    let mut app = app_on(&r);
+    land(&mut app, Some("w1"), false);
+    land(&mut app, Some("w1"), true);
+    assert!(!app.should_quit, "off by default");
+}
+
+#[test]
 fn coming_on_screen_refetches_the_pr_tab_and_reruns_an_open_search() {
     use herdr_reviewr::app::Tab;
     use herdr_reviewr::herdr_socket::{HerdrEvent, Session};
     let r = edited_repo();
     let mut app = app_on(&r);
-    let session = |visible| HerdrEvent::Session(Session { me: None, visible });
+    let session = |visible| HerdrEvent::Session(Session { me: None, visible, alone: false });
     app.set_tab(Tab::Pr).unwrap();
     app.pr_pending = None;
     let edge =
