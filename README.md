@@ -195,6 +195,7 @@ theme = "tokyo-night"
 default_scope = "branch"            # uncommitted | branch | last-turn
 markdown_view = "rendered"          # source | rendered
 diff_view = "split"                 # unified | split
+expand_folds = true                 # show every line of a changed file
 navigator_position = "bottom"       # right | bottom | left | top
 toggle_placement = "overlay"        # split | overlay | zoomed | tab
 toggle_direction = "down"           # right | down, for split
@@ -226,6 +227,9 @@ Pick one that matches your terminal's background. Shared names match herdr's col
 
 `m` and `|` stick for every file you open until you press them again. `markdown_view` and
 `diff_view` set how a new pane starts.
+
+A diff folds long unmodified runs, and `→` opens the one under the cursor. `expand_folds = true`
+starts new panes with every line shown.
 
 Split needs a diff pane 137 columns wide: hide the file list (`z`), move it below (`p`), or open
 reviewr zoomed or as an overlay. A narrower pane shows unified until it widens.

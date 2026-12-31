@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **`expand_folds = true` shows every line of a changed file**, with no `unmodified lines` folds to open. It applies to panes opened after the change.
+
 ## [0.52.2] — 2026-11-15
 
 ### Fixed

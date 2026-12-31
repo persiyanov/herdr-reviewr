@@ -63,11 +63,12 @@ impl Config {
 /// Lines a keyboard move keeps between the diff cursor and the pane's edges, unless configured.
 pub const DEFAULT_SCROLLOFF: usize = 3;
 
-const PLUGIN_CONFIG_KEYS: [&str; 17] = [
+const PLUGIN_CONFIG_KEYS: [&str; 18] = [
     "theme",
     "default_scope",
     "markdown_view",
     "diff_view",
+    "expand_folds",
     "navigator_position",
     "toggle_placement",
     "toggle_direction",
@@ -180,6 +181,7 @@ pub struct PluginConfig {
     default_scope: crate::model::Scope,
     markdown_view: MarkdownView,
     diff_view: DiffView,
+    expand_folds: bool,
     navigator_position: NavigatorPosition,
     toggle_placement: TogglePlacement,
     toggle_direction: ToggleDirection,
@@ -202,6 +204,7 @@ impl Default for PluginConfig {
             default_scope: crate::model::Scope::Uncommitted,
             markdown_view: MarkdownView::Source,
             diff_view: DiffView::Unified,
+            expand_folds: false,
             navigator_position: NavigatorPosition::Right,
             toggle_placement: TogglePlacement::Split,
             toggle_direction: ToggleDirection::Right,
@@ -237,6 +240,11 @@ impl PluginConfig {
     /// How a fresh pane shows a diff; only `|` flips a running one.
     pub fn diff_view(&self) -> DiffView {
         self.diff_view
+    }
+
+    /// Whether a fresh pane shows the unmodified lines a diff would fold.
+    pub fn expand_folds(&self) -> bool {
+        self.expand_folds
     }
 
     pub fn navigator_position(&self) -> NavigatorPosition {
@@ -474,6 +482,10 @@ fn parse_plugin_config(path: &Path) -> Result<PluginConfig, PluginConfigError> {
     if let Some(value) = table.get("auto_open") {
         config.auto_open =
             value.as_bool().ok_or_else(|| value_error(path, value, "auto_open", "a boolean"))?;
+    }
+    if let Some(value) = table.get("expand_folds") {
+        config.expand_folds =
+            value.as_bool().ok_or_else(|| value_error(path, value, "expand_folds", "a boolean"))?;
     }
     if let Some(value) = table.get("follow_file_across_tabs") {
         config.follow_file_across_tabs = value
@@ -813,6 +825,7 @@ mod tests {
         assert_eq!(config.url_opener(), None);
         assert_eq!(config.markdown_view(), MarkdownView::Source);
         assert_eq!(config.diff_view(), DiffView::Unified);
+        assert!(!config.expand_folds());
     }
 
     #[test]
@@ -831,12 +844,14 @@ mod tests {
                 "github_host = \"GitHub.Example.COM\"\n",
                 "markdown_view = \"rendered\"\n",
                 "diff_view = \"split\"\n",
+                "expand_folds = true\n",
             ),
         )
         .unwrap();
         let config = super::plugin_config_in(dir.path()).unwrap();
         assert_eq!(config.markdown_view(), MarkdownView::Rendered);
         assert_eq!(config.diff_view(), DiffView::Split);
+        assert!(config.expand_folds());
         assert_eq!(config.theme(), "tokyo-night");
         assert_eq!(config.default_scope(), Scope::LastTurn);
         assert_eq!(config.navigator_position(), NavigatorPosition::Bottom);
@@ -921,6 +936,7 @@ mod tests {
             ("markdown_view = \"preview\"\n", "`markdown_view`"),
             ("markdown_view = true\n", "`markdown_view`"),
             ("diff_view = \"side-by-side\"\n", "`diff_view`"),
+            ("expand_folds = \"yes\"\n", "`expand_folds`"),
             ("navigator_position = \"center\"\n", "`navigator_position`"),
             ("toggle_placement = \"left\"\n", "`toggle_placement`"),
             ("toggle_direction = \"left\"\n", "`toggle_direction`"),
