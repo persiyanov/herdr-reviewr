@@ -12337,3 +12337,34 @@ fn a_split_text_drag_scrolls_sideways_at_its_own_halfs_edges() {
     assert_eq!(app.h_scroll, 2, "the new half's left edge scrolls left");
     split_mouse(&mut app, MouseEventKind::Up(MouseButton::Left), divider);
 }
+
+#[test]
+fn expand_folds_shows_every_line_and_a_reread_never_flips_it() {
+    use herdr_reviewr::diff::Row;
+    use herdr_reviewr::split::Visible;
+    use std::fmt::Write as _;
+    let r = Repo::init();
+    let mut base = String::new();
+    for i in 1..=40 {
+        writeln!(base, "line {i}").unwrap();
+    }
+    r.write("m.rs", &base);
+    r.commit_all("init");
+    r.write("m.rs", &base.replace("line 20\n", "LINE 20\n"));
+    let folded =
+        |app: &App| app.visible.iter().any(|row| matches!(row.row(), Some(Row::Fold { .. })));
+
+    assert!(folded(&app_on(&r)), "a pane folds by default");
+
+    for view in ["unified", "split"] {
+        let toml = format!("diff_view = \"{view}\"\nexpand_folds = true\n");
+        let mut app = app_on_config(&r, &toml);
+        assert!(!folded(&app), "{view}: no run folds");
+        let shown: Vec<u32> = app.visible.iter().filter_map(Visible::new_no).collect();
+        assert_eq!(shown, (1..=40).collect::<Vec<_>>(), "{view}: every new line shows once");
+
+        app.set_plugin_config(herdr_reviewr::config::PluginConfig::default());
+        app.reload().unwrap();
+        assert!(!folded(&app), "{view}: the open pane keeps how it started");
+    }
+}

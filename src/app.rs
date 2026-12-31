@@ -747,6 +747,8 @@ pub struct App {
     rendered: RenderedView,
     /// The pane-wide markdown choice, flipped only by `m`.
     markdown_rendered: bool,
+    /// Whether every fold shows its lines, as the pane started; `None` until seeded.
+    folds_open: Option<bool>,
     /// The rendered rows' wrap width, `0` until the first frame.
     rendered_width: usize,
     /// The pane-wide diff choice, `None` until the config seeds it or `|` flips it.
@@ -977,6 +979,7 @@ impl App {
             wrap: true,
             rendered: RenderedView::default(),
             markdown_rendered: false,
+            folds_open: None,
             rendered_width: 0,
             split_chosen: None,
             split_width: 0,
@@ -1136,6 +1139,7 @@ impl App {
         self.navigator_hidden = old.navigator_hidden;
         // A pane born blocked never chose, so the new pane's seed stands.
         self.split_chosen = old.split_chosen.or(self.split_chosen);
+        self.folds_open = old.folds_open.or(self.folds_open);
         // A hidden navigator keeps focus on the read pane.
         if self.navigator_hidden {
             self.focus = Focus::Diff;
@@ -1631,9 +1635,11 @@ impl App {
                 Some((from, ..)) if !choose => from == Shown::Split && self.diff.view == View::Diff,
                 _ => self.wants_split(),
             };
+            let all_open = self.folds_open.unwrap_or(false);
             let rows = self.diff.rows.iter().flat_map(|row| match row {
                 Row::Fold { lines }
-                    if row.fold_anchor().is_some_and(|a| self.expanded_folds.contains(&a)) =>
+                    if all_open
+                        || row.fold_anchor().is_some_and(|a| self.expanded_folds.contains(&a)) =>
                 {
                     lines.clone()
                 }
@@ -2159,10 +2165,11 @@ impl App {
         self.markdown_rendered && self.rendered.content.is_some()
     }
 
-    /// Seed a fresh pane's markdown and diff views; a reread never flips them.
+    /// Seed a fresh pane's markdown view, diff view and folds; a reread never flips them.
     pub fn seed_from_config(&mut self, config: &crate::config::PluginConfig) {
         self.markdown_rendered = config.markdown_view() == crate::config::MarkdownView::Rendered;
         self.split_chosen = Some(config.diff_view());
+        self.folds_open = Some(config.expand_folds());
     }
 
     /// Whether `m` acts: a file tab holding renderable markdown.
